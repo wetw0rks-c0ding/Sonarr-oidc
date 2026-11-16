@@ -78,6 +78,7 @@ namespace NzbDrone.Core.Configuration
 
         // Internal
         bool CleanupMetadataImages { get; set; }
+        string OnePaceMetadataUrl { get; set; }
         string PlexClientIdentifier { get; }
 
         // Forms Auth

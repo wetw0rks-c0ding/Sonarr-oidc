@@ -403,6 +403,13 @@ namespace NzbDrone.Core.Configuration
             set { SetValue("CleanupMetadataImages", value); }
         }
 
+        public string OnePaceMetadataUrl
+        {
+            get { return GetValue("OnePaceMetadataUrl", "https://piracyhub.win/onepace/onepace-arcs.v1.json"); }
+
+            set { SetValue("OnePaceMetadataUrl", value); }
+        }
+
         public string PlexClientIdentifier => GetValue("PlexClientIdentifier", Guid.NewGuid().ToString(), true);
 
         public string RijndaelPassphrase => GetValue("RijndaelPassphrase", Guid.NewGuid().ToString(), true);

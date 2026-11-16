@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using NzbDrone.Common.Http;
+using NzbDrone.Core.Configuration;
+using NzbDrone.Core.Languages;
+using NzbDrone.Core.Tv;
+
+namespace NzbDrone.Core.MetadataSource.OnePace
+{
+    public class OnePaceMetadataProvider : IOnePaceMetadataProvider
+    {
+        public const int ReservedSeriesId = 9000000;
+
+        private readonly IHttpClient _httpClient;
+        private readonly IConfigService _configService;
+
+        public OnePaceMetadataProvider(IHttpClient httpClient, IConfigService configService)
+        {
+            _httpClient = httpClient;
+            _configService = configService;
+        }
+
+        public Tuple<Series, List<Episode>> GetSeriesInfo(int tvdbSeriesId, Language language, string seasonType)
+        {
+            var table = LoadTable();
+
+            var series = new Series
+            {
+                TvdbId = ReservedSeriesId,
+                Title = GetString(table, "seriesTitle") ?? "One Pace",
+                CleanTitle = Parser.Parser.CleanSeriesTitle(GetString(table, "seriesTitle") ?? "One Pace"),
+                Monitored = true,
+                Seasons = new List<Season>(),
+                Images = new List<MediaCover.MediaCover>(),
+                Actors = new List<Actor>(),
+                Genres = new List<string>(),
+                Tags = new HashSet<int>(),
+                SeasonFolder = true
+            };
+
+            var episodes = new List<Episode>();
+            var seasonNumbers = new HashSet<int>();
+
+            if (table.TryGetProperty("arcs", out var arcs) && arcs.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var arc in arcs.EnumerateArray())
+                {
+                    if (!arc.TryGetProperty("librarySeason", out var lsProp) || !TryGetInt(lsProp, out var librarySeason))
+                    {
+                        continue;
+                    }
+
+                    if (seasonNumbers.Add(librarySeason))
+                    {
+                        series.Seasons.Add(new Season
+                        {
+                            SeasonNumber = librarySeason,
+                            Monitored = librarySeason > 0
+                        });
+                    }
+
+                    if (!arc.TryGetProperty("episodes", out var eps) || eps.ValueKind != JsonValueKind.Array)
+                    {
+                        continue;
+                    }
+
+                    foreach (var ep in eps.EnumerateArray())
+                    {
+                        var epSeason = librarySeason;
+                        if (ep.TryGetProperty("librarySeason", out var epLs) && TryGetInt(epLs, out var epLsValue))
+                        {
+                            epSeason = epLsValue;
+                        }
+
+                        if (!ep.TryGetProperty("arcEpisode", out var arcEpProp) || !TryGetInt(arcEpProp, out var arcEpisode))
+                        {
+                            continue;
+                        }
+
+                        episodes.Add(new Episode
+                        {
+                            TvdbId = 0,
+                            SeasonNumber = epSeason,
+                            EpisodeNumber = arcEpisode,
+                            AbsoluteEpisodeNumber = null,
+                            Title = GetString(ep, "sourceTitle") ?? $"{GetString(arc, "title")} {arcEpisode:00}",
+                            Monitored = true
+                        });
+                    }
+                }
+            }
+
+            series.Seasons = series.Seasons.OrderBy(s => s.SeasonNumber).ToList();
+            episodes = episodes.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
+
+            return Tuple.Create(series, episodes);
+        }
+
+        public List<Series> SearchForNewSeries(string title, Language language)
+        {
+            var lower = title?.ToLowerInvariant() ?? string.Empty;
+
+            if (lower.Contains("9000000") || lower.Contains("tvdb:9000000") || lower.Contains("tvdbid:9000000") || lower.Contains("one pace"))
+            {
+                try
+                {
+                    var info = GetSeriesInfo(ReservedSeriesId, language, "standard");
+                    return new List<Series> { info.Item1 };
+                }
+                catch
+                {
+                    return new List<Series>();
+                }
+            }
+
+            return new List<Series>();
+        }
+
+        public List<Series> SearchForNewSeriesByImdbId(string imdbId, Language language)
+        {
+            return new List<Series>();
+        }
+
+        public List<Series> SearchForNewSeriesByAniListId(int aniListId, Language language)
+        {
+            return new List<Series>();
+        }
+
+        public List<Series> SearchForNewSeriesByTmdbId(int tmdbId, Language language)
+        {
+            return new List<Series>();
+        }
+
+        public List<Series> SearchForNewSeriesByMyAnimeListId(int malId, Language language)
+        {
+            return new List<Series>();
+        }
+
+        private JsonElement LoadTable()
+        {
+            var url = _configService.OnePaceMetadataUrl;
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                url = "https://piracyhub.win/onepace/onepace-arcs.v1.json";
+            }
+
+            var request = new HttpRequest(url);
+            request.AllowAutoRedirect = true;
+            var response = _httpClient.Get(request);
+            var doc = JsonDocument.Parse(response.Content);
+            return doc.RootElement.Clone();
+        }
+
+        private static bool TryGetInt(JsonElement element, out int value)
+        {
+            if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out value))
+            {
+                return true;
+            }
+
+            if (element.ValueKind == JsonValueKind.String && int.TryParse(element.GetString(), out value))
+            {
+                return true;
+            }
+
+            value = 0;
+            return false;
+        }
+
+        private static string GetString(JsonElement element, string propertyName)
+        {
+            if (element.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String)
+            {
+                return prop.GetString();
+            }
+
+            return null;
+        }
+    }
+}
