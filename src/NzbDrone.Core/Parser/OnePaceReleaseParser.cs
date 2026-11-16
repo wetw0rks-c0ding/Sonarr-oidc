@@ -323,8 +323,21 @@ namespace NzbDrone.Core.Parser
 
             foreach (var part in s.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                var nums = Regex.Matches(part, @"\d+").Select(m => int.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
-                if (nums.Count == 0) continue;
+                var nums = new List<int>();
+                var valid = true;
+
+                foreach (Match m in Regex.Matches(part, @"\d+"))
+                {
+                    if (!int.TryParse(m.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+                    {
+                        valid = false;
+                        break;
+                    }
+
+                    nums.Add(n);
+                }
+
+                if (!valid || nums.Count == 0) continue;
 
                 if (nums.Count == 1)
                 {

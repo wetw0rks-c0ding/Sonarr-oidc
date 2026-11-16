@@ -65,6 +65,14 @@ namespace NzbDrone.Core.Test.ParserTests
             parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(20);
         }
 
+        [Test]
+        public void Parse_ShouldNotThrow_OnOutOfRangeChapterNumbers()
+        {
+            Action act = () => NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][999999999999999999999] UnknownArc 01 [1080p][12345678].mkv");
+
+            act.Should().NotThrow();
+        }
+
         private static void ResetParserCache()
         {
             var type = typeof(NzbDrone.Core.Parser.OnePaceReleaseParser);
