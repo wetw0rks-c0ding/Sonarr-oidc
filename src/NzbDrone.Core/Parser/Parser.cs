@@ -727,6 +727,15 @@ namespace NzbDrone.Core.Parser
                     return null;
                 }
 
+                if (OnePaceReleaseParser.IsOnePaceTitle(title))
+                {
+                    var onePace = OnePaceReleaseParser.TryParse(title);
+                    if (onePace != null)
+                    {
+                        return onePace;
+                    }
+                }
+
                 Logger.Debug("Parsing string '{0}'", title);
 
                 if (ReversedTitleRegex.IsMatch(title))
