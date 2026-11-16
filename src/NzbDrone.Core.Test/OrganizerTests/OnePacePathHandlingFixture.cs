@@ -43,7 +43,8 @@ namespace NzbDrone.Core.Test.OrganizerTests
 
             var seasonPath = Subject.BuildSeasonPath(series, 35);
 
-            seasonPath.Should().StartWith("/media/anime/One Pace /");
+            var expectedPrefix = Path.Combine("/media", "anime", "One Pace ") + Path.DirectorySeparatorChar;
+            seasonPath.Should().StartWith(expectedPrefix);
             seasonPath.Should().Contain("Season 35");
         }
 
@@ -59,8 +60,9 @@ namespace NzbDrone.Core.Test.OrganizerTests
 
             var seasonPath = Subject.BuildSeasonPath(series, 35);
 
-            seasonPath.Should().StartWith("/media/anime/One Pace/");
-            seasonPath.Should().NotContain("One Pace /");
+            var expectedPrefix = Path.Combine("/media", "anime", "One Pace") + Path.DirectorySeparatorChar;
+            seasonPath.Should().StartWith(expectedPrefix);
+            seasonPath.Should().NotContain("One Pace " + Path.DirectorySeparatorChar);
         }
 
         [Test]
@@ -103,7 +105,8 @@ namespace NzbDrone.Core.Test.OrganizerTests
 
             var path = Subject.BuildFilePath(episodes, series, episodeFile, ".mkv");
 
-            path.Should().StartWith("/media/anime/One Pace /");
+            var expectedPrefix = Path.Combine("/media", "anime", "One Pace ") + Path.DirectorySeparatorChar;
+            path.Should().StartWith(expectedPrefix);
             path.Should().Contain(Path.Combine("Season 36"));
         }
     }
