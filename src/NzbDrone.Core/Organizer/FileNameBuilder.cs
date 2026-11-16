@@ -13,6 +13,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.MediaInfo;
+using NzbDrone.Core.MetadataSource.OnePace;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Tv;
 
@@ -243,6 +244,11 @@ namespace NzbDrone.Core.Organizer
         public string BuildSeasonPath(Series series, int seasonNumber)
         {
             var path = series.Path;
+
+            if (series.TvdbId == MetadataSource.OnePace.OnePaceMetadataProvider.ReservedSeriesId)
+            {
+                path = OnePacePath.NormalizeSeriesPath(path);
+            }
 
             if (series.SeasonFolder)
             {
