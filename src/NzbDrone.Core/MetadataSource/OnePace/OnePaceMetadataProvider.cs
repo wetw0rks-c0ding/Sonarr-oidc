@@ -74,12 +74,21 @@ namespace NzbDrone.Core.MetadataSource.OnePace
                             epSeason = epLsValue;
                         }
 
+                        if (seasonNumbers.Add(epSeason))
+                        {
+                            series.Seasons.Add(new Season
+                            {
+                                SeasonNumber = epSeason,
+                                Monitored = epSeason > 0
+                            });
+                        }
+
                         if (!ep.TryGetProperty("arcEpisode", out var arcEpProp) || !TryGetInt(arcEpProp, out var arcEpisode))
                         {
                             continue;
                         }
 
-                        episodes.Add(new Episode
+                        var episode = new Episode
                         {
                             TvdbId = 0,
                             SeasonNumber = epSeason,
@@ -87,7 +96,11 @@ namespace NzbDrone.Core.MetadataSource.OnePace
                             AbsoluteEpisodeNumber = null,
                             Title = GetString(ep, "sourceTitle") ?? $"{GetString(arc, "title")} {arcEpisode:00}",
                             Monitored = true
-                        });
+                        };
+
+                        SetEpisodeAirDate(episode, ep, arc);
+
+                        episodes.Add(episode);
                     }
                 }
             }
@@ -177,6 +190,31 @@ namespace NzbDrone.Core.MetadataSource.OnePace
             }
 
             return null;
+        }
+
+        private static void SetEpisodeAirDate(Episode episode, JsonElement ep, JsonElement arc)
+        {
+            var date = GetString(ep, "airDateUtc")
+                       ?? GetString(ep, "airDate")
+                       ?? GetString(ep, "aired")
+                       ?? GetString(ep, "firstAired")
+                       ?? GetString(arc, "airDateUtc")
+                       ?? GetString(arc, "airDate");
+
+            if (DateTime.TryParse(date, out var parsed))
+            {
+                var utc = parsed.Kind == DateTimeKind.Unspecified
+                    ? DateTime.SpecifyKind(parsed, DateTimeKind.Utc)
+                    : parsed.ToUniversalTime();
+
+                episode.AirDateUtc = utc;
+                episode.AirDate = utc.ToString("yyyy-MM-dd");
+                return;
+            }
+
+            // fallback that does NOT depend on series Status/FirstAired
+            episode.AirDateUtc = DateTime.SpecifyKind(DateTime.UnixEpoch, DateTimeKind.Utc);
+            episode.AirDate = "1970-01-01";
         }
     }
 }

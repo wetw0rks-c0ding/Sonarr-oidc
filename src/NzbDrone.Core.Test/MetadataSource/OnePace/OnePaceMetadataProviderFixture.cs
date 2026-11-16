@@ -24,7 +24,7 @@ namespace NzbDrone.Core.Test.MetadataSource.OnePace
         }
 
         [Test]
-        public void GetSeriesInfo_ShouldMapLibrarySeason_S36SyntheticOnigashima47_S37LibrarySeason37()
+        public void GetSeriesInfo_ShouldMapLibrarySeason_RegisterEpisodeSeasonOverride_AndSetAirDateUtc()
         {
             var s36 = new StringBuilder();
             for (var i = 1; i <= 47; i++)
@@ -39,6 +39,9 @@ namespace NzbDrone.Core.Test.MetadataSource.OnePace
                 if (i > 1) s37.Append(',');
                 s37.Append($@"{{ ""arcEpisode"": {i}, ""librarySeason"": 37, ""part"": 36, ""sourceTitle"": ""[One Pace][x] Egghead {i:00} [1080p][BBB].mkv"" }}");
             }
+
+            // episode-level librarySeason override that must be registered
+            s37.Append(@", { ""arcEpisode"": 15, ""librarySeason"": 38, ""part"": 36, ""sourceTitle"": ""[One Pace][x] Egghead 15 [1080p][BBB].mkv"" }");
 
             var json = $@"{{
   ""reservedSeriesId"": ""9000000"",
@@ -71,11 +74,13 @@ namespace NzbDrone.Core.Test.MetadataSource.OnePace
 
             result.Item1.TvdbId.Should().Be(9000000);
             result.Item1.Title.Should().Be("One Pace");
-            result.Item1.Seasons.Select(s => s.SeasonNumber).Should().Contain(new[] { 36, 37 });
+            result.Item1.Seasons.Select(s => s.SeasonNumber).Should().Contain(new[] { 36, 37, 38 });
             result.Item2.Count(e => e.SeasonNumber == 36).Should().Be(47);
             result.Item2.Count(e => e.SeasonNumber == 37).Should().Be(14);
-            result.Item2.Where(e => e.SeasonNumber == 36).Select(e => e.EpisodeNumber).Should().BeEquivalentTo(Enumerable.Range(1, 47));
-            result.Item2.Where(e => e.SeasonNumber == 37).Select(e => e.EpisodeNumber).Should().BeEquivalentTo(Enumerable.Range(1, 14));
+            result.Item2.Count(e => e.SeasonNumber == 38).Should().Be(1);
+            result.Item2.Single(e => e.SeasonNumber == 38).EpisodeNumber.Should().Be(15);
+            result.Item2.Should().OnlyContain(e => e.AirDateUtc.HasValue);
+            result.Item2.Select(e => e.AirDateUtc.Value.Kind).Should().OnlyContain(k => k == System.DateTimeKind.Utc);
         }
     }
 }

@@ -1,0 +1,31 @@
+{
+  "reservedSeriesId": "9000000",
+  "seriesTitle": "One Pace",
+  "arcs": [
+    {
+      "librarySeason": 29,
+      "title": "Fishman Island",
+      "aliases": ["Fishman Island"],
+      "episodes": [
+        { "arcEpisode": 3, "mangaChapters": "607-608", "standardCrc32": "C3961CBC" }
+      ]
+    },
+    {
+      "librarySeason": 35,
+      "title": "Wano",
+      "aliases": ["Wano"],
+      "episodes": [
+        { "arcEpisode": 3, "mangaChapters": "911-912", "standardCrc32": "A0000DAF" },
+        { "arcEpisode": 29, "mangaChapters": "953-954", "standardCrc32": "5C7E0604" }
+      ]
+    },
+    {
+      "librarySeason": 36,
+      "title": "Onigashima",
+      "aliases": ["Onigashima"],
+      "episodes": [
+        { "arcEpisode": 20, "mangaChapters": "1000", "standardCrc32": "DEADBEEF" }
+      ]
+    }
+  ]
+}

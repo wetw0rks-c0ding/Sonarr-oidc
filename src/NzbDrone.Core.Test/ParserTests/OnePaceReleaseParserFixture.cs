@@ -1,6 +1,8 @@
+using System;
+using System.IO;
+using System.Reflection;
 using FluentAssertions;
 using NUnit.Framework;
-using NzbDrone.Core.Parser;
 using NzbDrone.Core.Test.Framework;
 
 namespace NzbDrone.Core.Test.ParserTests
@@ -8,6 +10,21 @@ namespace NzbDrone.Core.Test.ParserTests
     [TestFixture]
     public class OnePaceReleaseParserFixture : CoreTest
     {
+        [OneTimeSetUp]
+        public void SetupFixtureMetadata()
+        {
+            var metadataPath = Path.Combine(TestContext.CurrentContext.TestDirectory, "Files", "OnePace", "onepace-arcs.fixture.json");
+            Environment.SetEnvironmentVariable("ONEPACE_METADATA_TABLE_PATH", metadataPath);
+            ResetParserCache();
+        }
+
+        [OneTimeTearDown]
+        public void CleanupFixtureMetadata()
+        {
+            Environment.SetEnvironmentVariable("ONEPACE_METADATA_TABLE_PATH", null);
+            ResetParserCache();
+        }
+
         [Test]
         public void Parse_OwnedBeforeCandidateMatching_BaselineInputs()
         {
@@ -35,6 +52,27 @@ namespace NzbDrone.Core.Test.ParserTests
             onigashima.SeriesTitle.Should().Be("One Pace");
             onigashima.SeasonNumbers.Should().ContainSingle().Which.Should().Be(36);
             onigashima.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(20);
+        }
+
+        [Test]
+        public void Parse_ShouldReadEpisodeNumberBeforeSubtitleSeparator()
+        {
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][1000] Onigashima 20 - The 2 Emperors.mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeriesTitle.Should().Be("One Pace");
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(36);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(20);
+        }
+
+        private static void ResetParserCache()
+        {
+            var type = typeof(NzbDrone.Core.Parser.OnePaceReleaseParser);
+            var flags = BindingFlags.Static | BindingFlags.NonPublic;
+
+            type.GetField("_table", flags)?.SetValue(null, null);
+            type.GetField("_loadSucceeded", flags)?.SetValue(null, false);
+            type.GetField("_nextRetryUtc", flags)?.SetValue(null, DateTime.MinValue);
         }
     }
 }

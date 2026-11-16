@@ -16,7 +16,9 @@ namespace NzbDrone.Core.Parser
     {
         private static readonly object _lock = new object();
         private static OnePaceTable _table;
-        private static bool _loadAttempted;
+        private static bool _loadSucceeded;
+        private static DateTime _nextRetryUtc = DateTime.MinValue;
+        private static readonly TimeSpan LoadRetryDelay = TimeSpan.FromMinutes(5);
 
         private static readonly Regex MarkerRegex = new Regex(@"\[One Pace\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex ChapterRangeRegex = new Regex(@"\[(?<chapters>[^\]]+)\]", RegexOptions.Compiled);
@@ -131,19 +133,18 @@ namespace NzbDrone.Core.Parser
 
         private static int? ExtractArcEpisode(string title)
         {
-            // middle segment: after chapter bracket(s) up to quality/crc brackets
-            // remove leading [One Pace] and [chapters]
+            // middle segment: after chapter bracket(s) up to quality/crc/lang brackets
             var t = title;
             t = Regex.Replace(t, @"^\s*\[One Pace\]\s*", string.Empty, RegexOptions.IgnoreCase);
             t = Regex.Replace(t, @"^\s*\[[^\]]+\]\s*", string.Empty); // chapters
-            // cut at first quality/res/crc/lang bracket groups from the end area
             t = Regex.Replace(t, @"\[(?:480|720|1080|2160)p\].*$", string.Empty, RegexOptions.IgnoreCase);
             t = Regex.Replace(t, @"\[[0-9A-Fa-f]{8}\].*$", string.Empty);
             t = Regex.Replace(t, @"\[(?:En Sub|En Dub|Dual Audio|Multi Audio)\].*$", string.Empty, RegexOptions.IgnoreCase);
             t = t.Trim();
 
-            // arc episode is final integer token
-            var m = Regex.Matches(t, @"(?<![A-Za-z0-9])(?<ep>\d{1,4})(?![A-Za-z0-9])");
+            // episode number comes from arc-and-episode segment BEFORE subtitle separator
+            var arcEpisodeSegment = Regex.Split(t, @"\s[-–—]\s", RegexOptions.CultureInvariant)[0].Trim();
+            var m = Regex.Matches(arcEpisodeSegment, @"(?<![A-Za-z0-9])(?<ep>\d{1,4})(?![A-Za-z0-9])");
             if (m.Count == 0)
             {
                 return null;
@@ -186,25 +187,43 @@ namespace NzbDrone.Core.Parser
 
             var normName = NormalizeName(arcName);
             var candidates = table.Arcs.Where(a => ArcNameMatches(a, normName)).ToList();
+            var searchSet = candidates.Count > 0 ? candidates : table.Arcs;
 
-            // disambiguate with chapter range and/or CRC (never name-only if ambiguous)
             OnePaceArc match = null;
+            var crcMatched = false;
 
-            if (candidates.Count == 1)
+            // CRC must win over chapters: search all candidates for exact CRC match first
+            if (!string.IsNullOrWhiteSpace(crc))
             {
-                match = candidates[0];
-            }
-            else if (candidates.Count > 1)
-            {
-                match = candidates.FirstOrDefault(a => ArcChapterMatches(a, chapterRange, crc, arcEpisode))
-                        ?? candidates.FirstOrDefault(a => ArcChapterMatches(a, chapterRange, null, arcEpisode));
+                match = searchSet.FirstOrDefault(a => ArcHasCrc(a, crc, arcEpisode))
+                        ?? searchSet.FirstOrDefault(a => ArcHasCrc(a, crc, null));
+
+                if (match == null)
+                {
+                    match = table.Arcs.FirstOrDefault(a => ArcHasCrc(a, crc, arcEpisode) && ArcNameSimilar(a, normName))
+                            ?? table.Arcs.FirstOrDefault(a => ArcHasCrc(a, crc, null) && ArcNameSimilar(a, normName));
+                }
+
+                crcMatched = match != null;
             }
 
-            if (match == null)
+            // fall back to chapters only with no CRC match
+            if (!crcMatched)
             {
-                // fallback: try chapter range/CRC across all arcs (arc name may vary) but still not name-only: require chapter or crc match
-                match = table.Arcs.FirstOrDefault(a => ArcChapterMatches(a, chapterRange, crc, arcEpisode) && ArcNameSimilar(a, normName))
-                        ?? table.Arcs.FirstOrDefault(a => ArcChapterMatches(a, chapterRange, crc, arcEpisode));
+                if (candidates.Count == 1)
+                {
+                    match = candidates[0];
+                }
+                else if (candidates.Count > 1)
+                {
+                    match = candidates.FirstOrDefault(a => ArcChapterMatches(a, chapterRange, arcEpisode));
+                }
+
+                if (match == null)
+                {
+                    match = table.Arcs.FirstOrDefault(a => ArcChapterMatches(a, chapterRange, arcEpisode) && ArcNameSimilar(a, normName))
+                            ?? table.Arcs.FirstOrDefault(a => ArcChapterMatches(a, chapterRange, arcEpisode));
+                }
             }
 
             if (match == null)
@@ -243,42 +262,32 @@ namespace NzbDrone.Core.Parser
             return n.Contains(normName) || normName.Contains(n);
         }
 
-        private static bool ArcChapterMatches(OnePaceArc arc, string chapterRange, string crc, int arcEpisode)
+        private static bool ArcHasCrc(OnePaceArc arc, string crc, int? arcEpisode)
         {
-            if (arc.Episodes != null)
+            if (arc.Episodes == null || string.IsNullOrWhiteSpace(crc))
             {
-                foreach (var ep in arc.Episodes)
-                {
-                    if (crc != null && string.Equals(ep.StandardCrc32, crc, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(chapterRange) && ChapterOverlapOrEqual(ep.MangaChapters, chapterRange))
-                    {
-                        if (ep.ArcEpisode == arcEpisode) return true;
-                        // some datasets have coarse ranges; still a chapter signal
-                        return true;
-                    }
-
-                    if (ep.ArcEpisode == arcEpisode && !string.IsNullOrWhiteSpace(chapterRange) && ChapterOverlapOrEqual(ep.MangaChapters, chapterRange))
-                    {
-                        return true;
-                    }
-                }
+                return false;
             }
 
-            // fallback: check arc-level ranges in folder pattern if present? or synthetic mapping by season+episode identity
-            if (!string.IsNullOrWhiteSpace(chapterRange) && arc.Episodes != null && arc.Episodes.Any())
+            return arc.Episodes.Any(ep =>
+                string.Equals(ep.StandardCrc32, crc, StringComparison.OrdinalIgnoreCase) &&
+                (arcEpisode == null || ep.ArcEpisode == arcEpisode.Value));
+        }
+
+        private static bool ArcChapterMatches(OnePaceArc arc, string chapterRange, int arcEpisode)
+        {
+            if (arc.Episodes == null || string.IsNullOrWhiteSpace(chapterRange))
             {
-                // if release chapter range overlaps any episode in arc, accept
-                if (arc.Episodes.Any(e => ChapterOverlapOrEqual(e.MangaChapters, chapterRange)))
-                {
-                    return true;
-                }
+                return false;
             }
 
-            return false;
+            if (arc.Episodes.Any(ep => ep.ArcEpisode == arcEpisode && ChapterOverlapOrEqual(ep.MangaChapters, chapterRange)))
+            {
+                return true;
+            }
+
+            // if release chapter range overlaps any episode in arc, accept as chapter signal
+            return arc.Episodes.Any(e => ChapterOverlapOrEqual(e.MangaChapters, chapterRange));
         }
 
         private static bool ChapterOverlapOrEqual(string a, string b)
@@ -288,27 +297,54 @@ namespace NzbDrone.Core.Parser
             b = NormalizeChapters(b);
             if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
 
-            var ra = ParseChapterRange(a);
-            var rb = ParseChapterRange(b);
-            if (ra == null || rb == null) return false;
-            return !(ra.Value.end < rb.Value.start || rb.Value.end < ra.Value.start);
-        }
+            var sa = ParseChapterSpans(a);
+            var sb = ParseChapterSpans(b);
+            if (sa.Count == 0 || sb.Count == 0) return false;
 
-        private static (int start, int end)? ParseChapterRange(string s)
-        {
-            if (string.IsNullOrWhiteSpace(s)) return null;
-            s = NormalizeChapters(s);
-            // take first numeric span
-            var nums = Regex.Matches(s, @"\d+").Select(m => int.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
-            if (nums.Count == 0) return null;
-            if (nums.Count == 1)
+            foreach (var ra in sa)
             {
-                // open-ended like 1058-
-                if (s.EndsWith("-")) return (nums[0], int.MaxValue / 2);
-                return (nums[0], nums[0]);
+                foreach (var rb in sb)
+                {
+                    if (!(ra.end < rb.start || rb.end < ra.start))
+                    {
+                        return true;
+                    }
+                }
             }
 
-            return (nums[0], nums[1]);
+            return false;
+        }
+
+        private static List<(int start, int end)> ParseChapterSpans(string s)
+        {
+            var spans = new List<(int start, int end)>();
+            if (string.IsNullOrWhiteSpace(s)) return spans;
+            s = NormalizeChapters(s);
+
+            foreach (var part in s.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var nums = Regex.Matches(part, @"\d+").Select(m => int.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
+                if (nums.Count == 0) continue;
+
+                if (nums.Count == 1)
+                {
+                    // open-ended like 1058-
+                    if (part.EndsWith("-"))
+                    {
+                        spans.Add((nums[0], int.MaxValue / 2));
+                    }
+                    else
+                    {
+                        spans.Add((nums[0], nums[0]));
+                    }
+
+                    continue;
+                }
+
+                spans.Add((nums[0], nums[1]));
+            }
+
+            return spans;
         }
 
         private static string NormalizeChapters(string s)
@@ -327,12 +363,16 @@ namespace NzbDrone.Core.Parser
 
         private static OnePaceTable GetTable()
         {
-            if (_table != null) return _table;
+            if (_loadSucceeded && _table != null) return _table;
+
             lock (_lock)
             {
-                if (_table != null) return _table;
-                if (_loadAttempted) return _table;
-                _loadAttempted = true;
+                if (_loadSucceeded && _table != null) return _table;
+
+                if (!_loadSucceeded && DateTime.UtcNow < _nextRetryUtc)
+                {
+                    return _table;
+                }
 
                 try
                 {
@@ -341,7 +381,12 @@ namespace NzbDrone.Core.Parser
                     if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
                     {
                         _table = ParseTable(File.ReadAllText(path));
-                        return _table;
+                        _loadSucceeded = _table != null;
+                        if (_loadSucceeded)
+                        {
+                            _nextRetryUtc = DateTime.MaxValue;
+                            return _table;
+                        }
                     }
 
                     // 2) local dev/common paths
@@ -357,7 +402,12 @@ namespace NzbDrone.Core.Parser
                             if (File.Exists(c))
                             {
                                 _table = ParseTable(File.ReadAllText(c));
-                                return _table;
+                                _loadSucceeded = _table != null;
+                                if (_loadSucceeded)
+                                {
+                                    _nextRetryUtc = DateTime.MaxValue;
+                                    return _table;
+                                }
                             }
                         }
                         catch { }
@@ -373,10 +423,14 @@ namespace NzbDrone.Core.Parser
                     using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
                     var json = http.GetStringAsync(url).GetAwaiter().GetResult();
                     _table = ParseTable(json);
+                    _loadSucceeded = _table != null;
+                    _nextRetryUtc = _loadSucceeded ? DateTime.MaxValue : DateTime.UtcNow.Add(LoadRetryDelay);
                 }
                 catch
                 {
                     _table = null;
+                    _loadSucceeded = false;
+                    _nextRetryUtc = DateTime.UtcNow.Add(LoadRetryDelay);
                 }
 
                 return _table;

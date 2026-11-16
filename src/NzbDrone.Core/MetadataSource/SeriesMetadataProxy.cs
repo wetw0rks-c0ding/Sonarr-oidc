@@ -32,11 +32,16 @@ namespace NzbDrone.Core.MetadataSource
 
         public List<Series> SearchForNewSeries(string title, Language language)
         {
-            var lowerTitle = title?.ToLowerInvariant();
-
-            if (lowerTitle != null && (lowerTitle.StartsWith("tvdb:9000000") || lowerTitle.StartsWith("tvdbid:9000000") || lowerTitle == "9000000"))
+            if (string.IsNullOrWhiteSpace(title))
             {
-                return _onePace.SearchForNewSeries(title, language);
+                return _skyHook.SearchForNewSeries(title, language);
+            }
+
+            var normalized = title.Trim().ToLowerInvariant();
+
+            if (normalized == "tvdb:9000000" || normalized == "tvdbid:9000000" || normalized == "9000000" || normalized.Contains("one pace"))
+            {
+                return _onePace?.SearchForNewSeries(title, language) ?? new List<Series>();
             }
 
             return _skyHook.SearchForNewSeries(title, language);
