@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -9,6 +10,7 @@ using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Languages;
 using NzbDrone.Core.MetadataSource.OnePace;
 using NzbDrone.Core.Test.Framework;
+using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.Test.MetadataSource.OnePace
 {
@@ -115,6 +117,67 @@ namespace NzbDrone.Core.Test.MetadataSource.OnePace
             // Episode.Runtime is an int; leaving it at 0 is the "null" sentinel that makes
             // AcceptableSizeSpecification fall back to the series runtime.
             result.Item2.Should().ContainSingle().Which.Runtime.Should().Be(0);
+        }
+
+        [Test]
+        public void Series_HasNonNullSortTitle()
+        {
+            SetupSingleEpisodeTable(24);
+
+            var result = Subject.GetSeriesInfo(9000000, Language.English, "standard");
+
+            // Same helper stock Sonarr uses (SkyHookProxy/AddSeriesService); it lower-cases
+            // and strips punctuation, so "One Pace" normalizes to "one pace". The web UI's
+            // A-Z index calls .charAt on this value and crashes when it is null.
+            result.Item1.SortTitle.Should().Be("one pace");
+        }
+
+        [Test]
+        public void Series_HasNonNullTitleSlug()
+        {
+            SetupSingleEpisodeTable(24);
+
+            var result = Subject.GetSeriesInfo(9000000, Language.English, "standard");
+
+            result.Item1.TitleSlug.Should().NotBeNullOrEmpty();
+        }
+
+        [Test]
+        public void Series_RefreshCopiedFields_AreAllNonNull()
+        {
+            // RefreshSeriesService.RefreshSeriesInfo copies these fields from the provider
+            // result onto the stored series on every refresh, so a null here overwrites what
+            // AddSeriesService computed and the crash returns after any refresh. This table
+            // covers the string/collection fields that flow to the web UI or folder naming.
+            // Nullable dates, numeric ids, Ratings, and the unpopulated external-id strings
+            // are intentionally excluded: null is legitimate for those (no fabricated data).
+            SetupSingleEpisodeTable(24);
+
+            var series = Subject.GetSeriesInfo(9000000, Language.English, "standard").Item1;
+
+            var fields = new (string Name, Func<Series, object> Getter)[]
+            {
+                ("Title", s => s.Title),
+                ("TitleSlug", s => s.TitleSlug),
+                ("CleanTitle", s => s.CleanTitle),
+                ("SortTitle", s => s.SortTitle),
+                ("Overview", s => s.Overview),
+                ("OriginalLanguage", s => s.OriginalLanguage),
+                ("Network", s => s.Network),
+                ("AirTime", s => s.AirTime),
+                ("Images", s => s.Images),
+                ("Genres", s => s.Genres),
+                ("Actors", s => s.Actors),
+                ("SeasonTypes", s => s.SeasonTypes),
+                ("MalIds", s => s.MalIds),
+                ("AniListIds", s => s.AniListIds)
+            };
+
+            foreach (var (name, getter) in fields)
+            {
+                getter(series).Should().NotBeNull(
+                    $"RefreshSeriesService copies {name} onto the stored series on every refresh");
+            }
         }
 
         private void SetupSingleEpisodeTable(int duration)

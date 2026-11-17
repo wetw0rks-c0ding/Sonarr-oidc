@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Http;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Languages;
@@ -31,11 +32,24 @@ namespace NzbDrone.Core.MetadataSource.OnePace
         {
             var table = LoadTable();
 
+            var title = GetString(table, "seriesTitle") ?? "One Pace";
+
             var series = new Series
             {
                 TvdbId = ReservedSeriesId,
-                Title = GetString(table, "seriesTitle") ?? "One Pace",
-                CleanTitle = Parser.Parser.CleanSeriesTitle(GetString(table, "seriesTitle") ?? "One Pace"),
+                Title = title,
+                CleanTitle = Parser.Parser.CleanSeriesTitle(title),
+                // RefreshSeriesService copies these onto the stored series on every refresh, so
+                // nulls here overwrite what AddSeriesService computed. SortTitle is read with
+                // .charAt() by the web UI's A-Z index, which is the live crash. Reuse the same
+                // stock helpers SkyHookProxy and AddSeriesService use.
+                SortTitle = SeriesTitleNormalizer.Normalize(title, ReservedSeriesId),
+                TitleSlug = title.ToUrlSlug(),
+                Status = SeriesStatusType.Continuing,
+                // Neutral, non-fabricated values for string fields the UI/folder logic reads.
+                Overview = string.Empty,
+                Network = string.Empty,
+                AirTime = string.Empty,
                 Monitored = true,
                 Seasons = new List<Season>(),
                 Images = new List<MediaCover.MediaCover>(),
