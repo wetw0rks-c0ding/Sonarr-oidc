@@ -4,7 +4,7 @@
 # ---------- Frontend ----------
 FROM node:24-bookworm-slim AS frontend
 WORKDIR /src
-COPY package.json yarn.lock .yarnrc tsconfig.json vite.config.ts ./
+COPY package.json yarn.lock .yarnrc tsconfig.json vite.config.ts index.html ./
 COPY frontend ./frontend
 RUN yarn install --frozen-lockfile --network-timeout 600000 --network-concurrency 4 --network-retry-delay 5000 \
     && yarn build
