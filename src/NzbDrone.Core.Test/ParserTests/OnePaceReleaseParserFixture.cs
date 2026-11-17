@@ -110,6 +110,42 @@ namespace NzbDrone.Core.Test.ParserTests
             parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(46);
         }
 
+        [Test]
+        public void SubtitleSxxExx_DoesNotOverrideArcIdentity()
+        {
+            // An explicit SxxExx in the subtitle (after " - ") must never win over the
+            // arc identity in the leading segment. The arc path resolves this to S36E20.
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][1000] Onigashima 20 - Watching S01E01 [1080p].mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(36);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(20);
+        }
+
+        [TestCase("[One Pace] S16E20 - Skypiea 20 - EP.189.v1.1080p.mp4", 16, 20)]
+        [TestCase("[One Pace] S16E27 - Skypiea 27 - EP.207[CUT].mp4", 16, 27)]
+        [TestCase("[One Pace] S16E28 - Skypiea 28 - EP.225[CUT].mp4", 16, 28)]
+        public void SkypieaFiles_WithEpReference_AndCutSuffix_Resolve(string title, int season, int episode)
+        {
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle(title);
+
+            parsed.Should().NotBeNull();
+            parsed.SeriesTitle.Should().Be("One Pace");
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(season);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(episode);
+        }
+
+        [Test]
+        public void SingleBracket_ChapterOnly_NoCrc_StillResolves()
+        {
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][999] Onigashima 19 - The Sake I Brewed to Drink With You.mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeriesTitle.Should().Be("One Pace");
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(36);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(19);
+        }
+
         private static void ResetParserCache()
         {
             var type = typeof(NzbDrone.Core.Parser.OnePaceReleaseParser);

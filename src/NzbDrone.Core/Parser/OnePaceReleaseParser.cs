@@ -47,7 +47,9 @@ namespace NzbDrone.Core.Parser
             // "[One Pace]" bracket and no [chapters] block (e.g. "[One Pace] S16E20 -
             // Skypiea 20 - EP.189.v1.1080p.mp4"). Prefer that explicit number pair - it is
             // authoritative and does not need arc/chapter resolution against the table.
-            var explicitNumbers = ExtractExplicitSeasonEpisode(releaseTitle);
+            // It is only authoritative in the leading identity segment; subtitle text after
+            // the " - " separator must never contribute a season/episode.
+            var explicitNumbers = ExtractExplicitSeasonEpisode(ExtractIdentitySegment(releaseTitle));
             if (explicitNumbers.HasValue)
             {
                 return BuildResult(title, normalizedTitle, crc, explicitNumbers.Value.Season, explicitNumbers.Value.Episode);
@@ -110,6 +112,16 @@ namespace NzbDrone.Core.Parser
             }
 
             return (season, episode);
+        }
+
+        // The leading identity segment is the text before the first " - " separator,
+        // after stripping the "[One Pace]" marker and any leading "[chapters]" bracket.
+        // This keeps an SxxExx in the subtitle from overriding the arc identity.
+        private static string ExtractIdentitySegment(string title)
+        {
+            var t = Regex.Replace(title ?? string.Empty, @"^\s*\[One Pace\]\s*", string.Empty, RegexOptions.IgnoreCase);
+            t = Regex.Replace(t, @"^\s*\[[^\]]+\]\s*", string.Empty);
+            return Regex.Split(t, @"\s[-–—]\s", RegexOptions.CultureInvariant)[0].Trim();
         }
 
         private static string NormalizeTitle(string title)
