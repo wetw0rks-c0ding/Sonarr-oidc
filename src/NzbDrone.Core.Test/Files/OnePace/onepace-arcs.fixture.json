@@ -7,7 +7,8 @@
       "title": "Fishman Island",
       "aliases": ["Fishman Island"],
       "episodes": [
-        { "arcEpisode": 3, "mangaChapters": "607-608", "standardCrc32": "C3961CBC" }
+        { "arcEpisode": 3, "mangaChapters": "607-608", "standardCrc32": "C3961CBC" },
+        { "arcEpisode": 1, "mangaChapters": "603-604", "standardCrc32": "7E4F8209" }
       ]
     },
     {
@@ -16,7 +17,8 @@
       "aliases": ["Wano"],
       "episodes": [
         { "arcEpisode": 3, "mangaChapters": "911-912", "standardCrc32": "A0000DAF" },
-        { "arcEpisode": 29, "mangaChapters": "953-954", "standardCrc32": "5C7E0604" }
+        { "arcEpisode": 29, "mangaChapters": "953-954", "standardCrc32": "5C7E0604" },
+        { "arcEpisode": 46, "mangaChapters": "1044-1045", "standardCrc32": "DEADBEEF" }
       ]
     },
     {

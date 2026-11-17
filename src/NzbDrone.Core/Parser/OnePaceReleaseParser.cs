@@ -24,6 +24,7 @@ namespace NzbDrone.Core.Parser
         private static readonly Regex ChapterRangeRegex = new Regex(@"\[(?<chapters>[^\]]+)\]", RegexOptions.Compiled);
         private static readonly Regex CrcRegex = new Regex(@"\[(?<crc>[0-9A-Fa-f]{8})\]", RegexOptions.Compiled);
         private static readonly Regex ResolutionRegex = new Regex(@"\[(?<res>(?:480|720|1080|2160)p)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ExplicitSeasonEpisodeRegex = new Regex(@"(?<![A-Za-z0-9])[Ss](?<season>\d{1,3})[Ee](?<episode>\d{1,4})(?![A-Za-z0-9])", RegexOptions.Compiled);
 
         public static bool IsOnePaceTitle(string title)
         {
@@ -41,6 +42,17 @@ namespace NzbDrone.Core.Parser
             var releaseTitle = FileExtensions.RemoveFileExtension(normalizedTitle).Trim();
 
             var crc = ExtractCrc(releaseTitle);
+
+            // Library files frequently carry an explicit SxxExx together with a single
+            // "[One Pace]" bracket and no [chapters] block (e.g. "[One Pace] S16E20 -
+            // Skypiea 20 - EP.189.v1.1080p.mp4"). Prefer that explicit number pair - it is
+            // authoritative and does not need arc/chapter resolution against the table.
+            var explicitNumbers = ExtractExplicitSeasonEpisode(releaseTitle);
+            if (explicitNumbers.HasValue)
+            {
+                return BuildResult(title, normalizedTitle, crc, explicitNumbers.Value.Season, explicitNumbers.Value.Episode);
+            }
+
             var chapterRange = ExtractChapterRange(releaseTitle);
             var arcEpisode = ExtractArcEpisode(releaseTitle);
             var arcName = ExtractArcName(releaseTitle);
@@ -57,7 +69,12 @@ namespace NzbDrone.Core.Parser
                 return null;
             }
 
-            var result = new ParsedEpisodeInfo
+            return BuildResult(title, normalizedTitle, crc, resolved.Value.LibrarySeason, resolved.Value.ArcEpisode);
+        }
+
+        private static ParsedEpisodeInfo BuildResult(string title, string normalizedTitle, string crc, int season, int episode)
+        {
+            return new ParsedEpisodeInfo
             {
                 ReleaseTitle = FileExtensions.RemoveFileExtension(title),
                 SeriesTitle = "One Pace",
@@ -67,8 +84,8 @@ namespace NzbDrone.Core.Parser
                     TitleWithoutYear = "One Pace",
                     Year = 0
                 },
-                SeasonNumbers = new List<int> { resolved.Value.LibrarySeason },
-                EpisodeNumbers = new[] { resolved.Value.ArcEpisode },
+                SeasonNumbers = new List<int> { season },
+                EpisodeNumbers = new[] { episode },
                 AbsoluteEpisodeNumbers = Array.Empty<int>(),
                 SpecialAbsoluteEpisodeNumbers = Array.Empty<decimal>(),
                 Languages = LanguageParser.ParseLanguages(normalizedTitle),
@@ -76,8 +93,23 @@ namespace NzbDrone.Core.Parser
                 ReleaseGroup = ReleaseGroupParser.ParseReleaseGroup(FileExtensions.RemoveFileExtension(title)),
                 ReleaseHash = crc
             };
+        }
 
-            return result;
+        private static (int Season, int Episode)? ExtractExplicitSeasonEpisode(string title)
+        {
+            var match = ExplicitSeasonEpisodeRegex.Match(title);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            if (!int.TryParse(match.Groups["season"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var season) ||
+                !int.TryParse(match.Groups["episode"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var episode))
+            {
+                return null;
+            }
+
+            return (season, episode);
         }
 
         private static string NormalizeTitle(string title)
@@ -101,7 +133,10 @@ namespace NzbDrone.Core.Parser
 
         private static string ExtractChapterRange(string title)
         {
-            // second bracket is expected to be chapters after [One Pace]
+            // In the full form the second bracket after [One Pace] holds the chapters,
+            // e.g. "[One Pace][603-604] ...". Titles with only the [One Pace] bracket
+            // have no chapter range; returning null is fine because the range is optional
+            // (SxxExx or arc+number still resolve the episode).
             var matches = ChapterRangeRegex.Matches(title);
             if (matches.Count < 2)
             {

@@ -73,6 +73,43 @@ namespace NzbDrone.Core.Test.ParserTests
             act.Should().NotThrow();
         }
 
+        [Test]
+        public void Parses_OnePace_SxxExx_WithoutChapterBracket()
+        {
+            var skypiea = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace] S16E20 - Skypiea 20 - EP.189.v1.1080p.mp4");
+            skypiea.Should().NotBeNull();
+            skypiea.SeriesTitle.Should().Be("One Pace");
+            skypiea.SeasonNumbers.Should().ContainSingle().Which.Should().Be(16);
+            skypiea.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(20);
+
+            var romanceDawn = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace] S01E01 - Romance Dawn 01 [1080p][FB72C13F].mp4");
+            romanceDawn.Should().NotBeNull();
+            romanceDawn.SeriesTitle.Should().Be("One Pace");
+            romanceDawn.SeasonNumbers.Should().ContainSingle().Which.Should().Be(1);
+            romanceDawn.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(1);
+        }
+
+        [Test]
+        public void Parses_OnePace_FullForm_WithChapterBracket()
+        {
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][603-604] Fishman Island 01 [720p][En Sub][7E4F8209].mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeriesTitle.Should().Be("One Pace");
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(29);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(1);
+        }
+
+        [Test]
+        public void ChapterRange_IsNotUsedAsEpisodeNumber()
+        {
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][1044-1045] Wano 46 [1080p][FEEDFACE].mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(35);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(46);
+        }
+
         private static void ResetParserCache()
         {
             var type = typeof(NzbDrone.Core.Parser.OnePaceReleaseParser);

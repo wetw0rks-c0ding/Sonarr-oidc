@@ -82,5 +82,60 @@ namespace NzbDrone.Core.Test.MetadataSource.OnePace
             result.Item2.Should().OnlyContain(e => e.AirDateUtc.HasValue);
             result.Item2.Select(e => e.AirDateUtc.Value.Kind).Should().OnlyContain(k => k == System.DateTimeKind.Utc);
         }
+
+        [Test]
+        public void SeriesRuntime_IsSet_SoSizeValidationCanPass()
+        {
+            SetupSingleEpisodeTable(24);
+
+            var result = Subject.GetSeriesInfo(9000000, Language.English, "standard");
+
+            // AcceptableSizeSpecification rejects when every episode runtime - and the
+            // series fallback - is 0, so the provider must supply a series runtime.
+            result.Item1.Runtime.Should().BeGreaterThan(0);
+        }
+
+        [Test]
+        public void EpisodeRuntime_UsesTableDuration_WhenPresent()
+        {
+            SetupSingleEpisodeTable(37);
+
+            var result = Subject.GetSeriesInfo(9000000, Language.English, "standard");
+
+            result.Item2.Should().ContainSingle().Which.Runtime.Should().Be(37);
+        }
+
+        [Test]
+        public void EpisodeRuntime_Null_WhenTableDurationMissing()
+        {
+            SetupSingleEpisodeTable(0);
+
+            var result = Subject.GetSeriesInfo(9000000, Language.English, "standard");
+
+            // Episode.Runtime is an int; leaving it at 0 is the "null" sentinel that makes
+            // AcceptableSizeSpecification fall back to the series runtime.
+            result.Item2.Should().ContainSingle().Which.Runtime.Should().Be(0);
+        }
+
+        private void SetupSingleEpisodeTable(int duration)
+        {
+            var durationJson = duration > 0 ? $@", ""duration"": {duration}" : string.Empty;
+            var json = $@"{{
+  ""seriesTitle"": ""One Pace"",
+  ""arcs"": [
+    {{
+      ""librarySeason"": 29,
+      ""title"": ""Fishman Island"",
+      ""episodes"": [
+        {{ ""arcEpisode"": 1, ""sourceTitle"": ""Fishman Island 01""{durationJson} }}
+      ]
+    }}
+  ]
+}}";
+
+            Mocker.GetMock<IHttpClient>()
+                .Setup(s => s.Get(It.IsAny<HttpRequest>()))
+                .Returns<HttpRequest>(r => new HttpResponse(r, new HttpHeader(), json, HttpStatusCode.OK));
+        }
     }
 }

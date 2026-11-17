@@ -13,6 +13,11 @@ namespace NzbDrone.Core.MetadataSource.OnePace
     {
         public const int ReservedSeriesId = 9000000;
 
+        // One Pace episodes are roughly 24 minutes long. AcceptableSizeSpecification rejects
+        // a grab when every episode runtime (and the series fallback) is 0, so the metadata
+        // provider must supply a value. Do not remove this as "unused".
+        public const int DefaultEpisodeRuntime = 24;
+
         private readonly IHttpClient _httpClient;
         private readonly IConfigService _configService;
 
@@ -37,7 +42,8 @@ namespace NzbDrone.Core.MetadataSource.OnePace
                 Actors = new List<Actor>(),
                 Genres = new List<string>(),
                 Tags = new HashSet<int>(),
-                SeasonFolder = true
+                SeasonFolder = true,
+                Runtime = DefaultEpisodeRuntime
             };
 
             var episodes = new List<Episode>();
@@ -88,12 +94,23 @@ namespace NzbDrone.Core.MetadataSource.OnePace
                             continue;
                         }
 
+                        // A positive table duration wins; 0 leaves the series runtime to apply
+                        // in AcceptableSizeSpecification (Episode.Runtime is an int, not nullable).
+                        var episodeRuntime = 0;
+                        if (ep.TryGetProperty("duration", out var durationProp) &&
+                            TryGetInt(durationProp, out var duration) &&
+                            duration > 0)
+                        {
+                            episodeRuntime = duration;
+                        }
+
                         var episode = new Episode
                         {
                             TvdbId = 0,
                             SeasonNumber = epSeason,
                             EpisodeNumber = arcEpisode,
                             AbsoluteEpisodeNumber = null,
+                            Runtime = episodeRuntime,
                             Title = GetString(ep, "sourceTitle") ?? $"{GetString(arc, "title")} {arcEpisode:00}",
                             Monitored = true
                         };
