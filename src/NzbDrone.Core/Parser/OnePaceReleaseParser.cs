@@ -25,6 +25,9 @@ namespace NzbDrone.Core.Parser
         private static readonly Regex CrcRegex = new Regex(@"\[(?<crc>[0-9A-Fa-f]{8})\]", RegexOptions.Compiled);
         private static readonly Regex ResolutionRegex = new Regex(@"\[(?<res>(?:480|720|1080|2160)p)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex ExplicitSeasonEpisodeRegex = new Regex(@"(?<![A-Za-z0-9])[Ss](?<season>\d{1,3})[Ee](?<episode>\d{1,4})(?![A-Za-z0-9])", RegexOptions.Compiled);
+        // Chapter metadata is a numeric list/range: digits separated by commas, spaces and
+        // dashes, optionally open-ended (e.g. "603-604", "159, 161-162", "1058-").
+        private static readonly Regex ChapterBracketContentRegex = new Regex(@"^[0-9,\s\-–—]*[0-9][0-9,\s\-–—]*$", RegexOptions.Compiled);
 
         public static bool IsOnePaceTitle(string title)
         {
@@ -120,7 +123,16 @@ namespace NzbDrone.Core.Parser
         private static string ExtractIdentitySegment(string title)
         {
             var t = Regex.Replace(title ?? string.Empty, @"^\s*\[One Pace\]\s*", string.Empty, RegexOptions.IgnoreCase);
-            t = Regex.Replace(t, @"^\s*\[[^\]]+\]\s*", string.Empty);
+
+            // Only strip the next bracket when it is chapter metadata. When the bracket is
+            // the identifier itself (e.g. "[One Pace][S16E20].mp4") it must be kept so the
+            // explicit SxxExx matcher can see it. Any non-chapter content is kept too.
+            var chapter = Regex.Match(t, @"^\s*\[(?<content>[^\]]+)\]\s*");
+            if (chapter.Success && ChapterBracketContentRegex.IsMatch(chapter.Groups["content"].Value.Trim()))
+            {
+                t = t.Substring(chapter.Length);
+            }
+
             return Regex.Split(t, @"\s[-–—]\s", RegexOptions.CultureInvariant)[0].Trim();
         }
 

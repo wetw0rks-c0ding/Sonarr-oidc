@@ -101,6 +101,45 @@ namespace NzbDrone.Core.Test.ParserTests
         }
 
         [Test]
+        public void BracketedSxxExx_IsPreservedInIdentitySegment()
+        {
+            // The second bracket is the identifier itself, not chapter metadata. The
+            // explicit matcher must see it instead of it being stripped as a chapter block.
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][S16E20].mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeriesTitle.Should().Be("One Pace");
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(16);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(20);
+        }
+
+        [Test]
+        public void ChapterBracket_StillStripped()
+        {
+            // Regression: a real numeric chapter range must still be removed so the
+            // arc/chapter path (not the explicit matcher) resolves the episode.
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][603-604] Fishman Island 01 [720p][En Sub][7E4F8209].mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeriesTitle.Should().Be("One Pace");
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(29);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(1);
+        }
+
+        [Test]
+        public void CommaChapterList_StillStripped()
+        {
+            // Chapter bracket with a comma-separated list and a range. The "is chapters"
+            // check must accept commas, spaces and ranges (including open-ended ones).
+            var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][159, 161-162] Arabasta 03 [1080p][73003149].mp4");
+
+            parsed.Should().NotBeNull();
+            parsed.SeriesTitle.Should().Be("One Pace");
+            parsed.SeasonNumbers.Should().ContainSingle().Which.Should().Be(14);
+            parsed.EpisodeNumbers.Should().ContainSingle().Which.Should().Be(3);
+        }
+
+        [Test]
         public void ChapterRange_IsNotUsedAsEpisodeNumber()
         {
             var parsed = NzbDrone.Core.Parser.Parser.ParseTitle("[One Pace][1044-1045] Wano 46 [1080p][FEEDFACE].mp4");

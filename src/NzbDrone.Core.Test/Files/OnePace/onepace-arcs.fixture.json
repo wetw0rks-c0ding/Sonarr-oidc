@@ -12,6 +12,14 @@
       ]
     },
     {
+      "librarySeason": 14,
+      "title": "Arabasta",
+      "aliases": ["Arabasta"],
+      "episodes": [
+        { "arcEpisode": 3, "mangaChapters": "159-162", "standardCrc32": "73003149" }
+      ]
+    },
+    {
       "librarySeason": 35,
       "title": "Wano",
       "aliases": ["Wano"],
