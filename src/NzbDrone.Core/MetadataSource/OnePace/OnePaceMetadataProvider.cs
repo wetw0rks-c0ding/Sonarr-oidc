@@ -57,7 +57,12 @@ namespace NzbDrone.Core.MetadataSource.OnePace
                 Genres = new List<string>(),
                 Tags = new HashSet<int>(),
                 SeasonFolder = true,
-                Runtime = DefaultEpisodeRuntime
+                Runtime = DefaultEpisodeRuntime,
+                // Ratings is a reference type (IEmbeddedDocument) copied onto the stored series
+                // by RefreshSeriesService on every refresh. The web UI and Discord read
+                // ratings.value with no null guard, so a null here is the live crash. Stock
+                // Sonarr produces { Votes: 0, Value: 0 } for unrated series: mirror that shape.
+                Ratings = new Ratings { Votes = 0, Value = 0m }
             };
 
             var episodes = new List<Episode>();

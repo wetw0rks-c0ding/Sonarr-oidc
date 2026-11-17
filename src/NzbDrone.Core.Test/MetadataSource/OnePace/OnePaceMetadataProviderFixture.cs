@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
@@ -140,6 +141,46 @@ namespace NzbDrone.Core.Test.MetadataSource.OnePace
             var result = Subject.GetSeriesInfo(9000000, Language.English, "standard");
 
             result.Item1.TitleSlug.Should().NotBeNullOrEmpty();
+        }
+
+        [Test]
+        public void Series_Ratings_IsZeroObject_NotNull()
+        {
+            SetupSingleEpisodeTable(24);
+
+            var series = Subject.GetSeriesInfo(9000000, Language.English, "standard").Item1;
+
+            // RefreshSeriesService copies Ratings onto the stored series on every refresh, and
+            // the web UI (SeriesIndexRow / SeriesIndexPosterInfo) plus Discord notifications read
+            // ratings.value with no null guard. Stock Sonarr produces { Votes: 0, Value: 0 } for
+            // unrated series, so mirror that shape instead of leaving the field null.
+            series.Ratings.Should().NotBeNull();
+            series.Ratings.Votes.Should().Be(0);
+            series.Ratings.Value.Should().Be(0m);
+        }
+
+        [Test]
+        public void SearchForNewSeries_EverySeries_Ratings_SurviveJsonRoundTrip()
+        {
+            SetupSingleEpisodeTable(24);
+
+            var seriesList = Subject.SearchForNewSeries("one pace", Language.English);
+
+            seriesList.Should().NotBeEmpty();
+
+            // The API serializes series through System.Text.Json (camelCase, newline-delimited
+            // resource output); a null Ratings serializes as "ratings": null and crashes the UI.
+            var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            foreach (var series in seriesList)
+            {
+                var json = JsonSerializer.Serialize(series, options);
+                using var doc = JsonDocument.Parse(json);
+                var ratings = doc.RootElement.GetProperty("ratings");
+
+                ratings.ValueKind.Should().Be(JsonValueKind.Object);
+                ratings.GetProperty("votes").GetInt32().Should().Be(0);
+                ratings.GetProperty("value").GetDecimal().Should().Be(0m);
+            }
         }
 
         [Test]
