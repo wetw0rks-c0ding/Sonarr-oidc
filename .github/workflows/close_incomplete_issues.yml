@@ -2,8 +2,6 @@ name: Close stale waiting-for-info issues
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 0 * * *"
 
 jobs:
   close-stale-waiting-for-info:
